@@ -55,7 +55,7 @@ class SerializerStorage {
         return switch ct {
             case null:
                 Context.error('Define explicit type for $name variable to be serialized', pos);
-            case macro :Int, macro :String, macro :Float, macro :Bool, TPath({name: "StdTypes", sub: "Int" | "Bool" | "Float" }), TAnonymous(_):
+            case macro :Int, macro :String, macro :Float, macro :Bool, TPath({name: "StdTypes", sub: "Int" | "Bool" | "Float"}), TAnonymous(_):
                 SValue;
             case TPath({name: 'Array', params: [TPType(cpt)]}):
                 if (ctx.fixedArray) {
@@ -235,7 +235,7 @@ class MethodExprs {
                 case {
                     pos: pos
                 }:
-                    Context.error('Wrong $name() signature for Serializable ', pos);
+                    Context.error('Wrong $name() signature for Serializable: $f ', pos);
                 case _:
             }
         }
@@ -389,7 +389,10 @@ class ArraySExprs implements SerializableExprs {
 
     /** Returns an expression the value of which represents value from runtime to be serialized **/
     public function runtimeValueExpr(name:Expr):Expr {
-        return macro [for (v in ($name : Array<Dynamic>)) ${valueExprs.runtimeValueExpr(macro v)}];
+        return macro try {
+            [for (v in ($name : Array<Dynamic>)) ${valueExprs.runtimeValueExpr(macro v)}];
+        } catch (e:Dynamic)
+            throw "Can't construct array property " + $name;
         // return macro $name.copy();
 
         // return macro {
