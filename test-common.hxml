@@ -1,4 +1,5 @@
 -lib utest
+-lib fucore
 -cp ./src
 -cp ./test
 # -x Main
