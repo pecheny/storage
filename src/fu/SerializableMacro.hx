@@ -117,7 +117,7 @@ class ClassSExprs implements SerializableExprs {
 
     public function assertExpr(name:Expr):Null<Expr> {
         if (itemConstructorExpr == null)
-            return macro null;
+            return null;
         return macro if ($name == null) $name = $itemConstructorExpr;
     }
 }
@@ -355,16 +355,32 @@ class MapSExprs implements SerializableExprs {
         name is expr of runtime array, serializedValueExpr is expr of array contains serialized item representations.
     **/
     public function loadValueExpr(name:Expr, serializedValueExpr:Expr):Expr {
+        var j = "j" + ++jPostfix;
+        var bodyStmts:Array<Expr> = [];
+        // macro var-decls are statement-only inside macro array literals, so build the block by pushing
+        bodyStmts.push(macro var pair:Array<Dynamic> = data[$i{j}]);
+        bodyStmts.push({
+            // "var value:Dynamic"
+            expr: EVars([{
+                isStatic: false,
+                name: "value",
+                isFinal: false,
+                namePos: Context.currentPos(),
+                meta: [],
+                type: macro :Dynamic,
+                expr: null,
+            }]),
+            pos: Context.currentPos(),
+        });
+        var assertStmt:Null<Expr> = valueExprs.assertExpr(macro value);
+        if (assertStmt != null)
+            bodyStmts.push(assertStmt);
+        bodyStmts.push(macro ${valueExprs.loadValueExpr(macro value, macro pair[1])});
+        bodyStmts.push(macro $name.set(pair[0], value));
         return macro {
             $name.clear();
             var data:Array<Dynamic> = $serializedValueExpr;
-            for ($i{"j" + ++jPostfix} in 0...data.length) {
-                var pair:Array<Dynamic> = data[$i{"j" + jPostfix}];
-                var value:Dynamic;
-                ${valueExprs.assertExpr(macro value)};
-                ${valueExprs.loadValueExpr(macro value, macro pair[1])};
-                $name.set(pair[0], value);
-            }
+            for ($i{j} in 0...data.length) ${macro $b{bodyStmts}};
         }
     }
 
@@ -408,13 +424,16 @@ class ArraySExprs implements SerializableExprs {
         name is expr of runtime array, serializedValueExpr is expr of array contains serialized item representations.
     **/
     public function loadValueExpr(name:Expr, serializedValueExpr:Expr):Expr {
+        var j = "j" + ++jPostfix;
+        var bodyStmts:Array<Expr> = [];
+        var assertStmt:Null<Expr> = valueExprs.assertExpr(macro $name[$i{j}]);
+        if (assertStmt != null)
+            bodyStmts.push(assertStmt);
+        bodyStmts.push(macro ${valueExprs.loadValueExpr(macro $name[$i{j}], macro data[$i{j}])});
         return macro {
             $name.resize(0);
             var data = $serializedValueExpr; // Reflect.field(data, $v{name});
-            for ($i{"j" + ++jPostfix} in 0...data.length) {
-                ${valueExprs.assertExpr(macro $name[$i{"j" + jPostfix}])};
-                ${valueExprs.loadValueExpr(macro $name[$i{"j" + jPostfix}], macro data[$i{"j" + jPostfix}])};
-            }
+            for ($i{j} in 0...data.length) ${macro $b{bodyStmts}};
         }
     }
 
@@ -463,6 +482,28 @@ class EnumSExprs implements SerializableExprs {
         return se.runtimeValueExpr(macro cast $i{name});
     }
 
+    /** Builds `new <C>()` for ctor args that are class instances (followed the same way toSerializingType does), null for other arg types **/
+    function newCtorExpr(t:Type):Null<Expr> {
+        var ft = t.followWithAbstracts();
+        return switch ft {
+            case TInst(tRef, _):
+                var ct:ClassType = tRef.get();
+                if (ct.name == "Array")
+                    return null; // containers of classes keep raw value behavior (deferred)
+                switch ft.toComplexType() {
+                    case TPath(p):
+                        {
+                            expr: ENew(p, []),
+                            pos: Context.currentPos(),
+                        }
+                    case _:
+                        null;
+                }
+            case _:
+                null;
+        }
+    }
+
     function objDecl(fields:Array<{name:String, expr:Expr}>) {
         var expr = {
             expr: EObjectDecl(fields.map(a -> {quotes: Unquoted, field: a.name, expr: a.expr})),
@@ -481,29 +522,96 @@ class EnumSExprs implements SerializableExprs {
 
     /** receives expression of "value extracted from data" and Returns an expression which put received value to the runtime instance **/
     public function loadValueExpr(name:Expr, serializedValueExpr:Expr):Expr {
-        return macro $name = $serializedValueExpr;
+        // The received expr is the serialized enum payload itself (field data,
+        // array element or map value), so the enum value is constructed here.
+        return macro $name = ${deserializeBlock(serializedValueExpr, nameLabel(name))};
     }
 
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
     public function serializedValueExpr(name:String):Expr {
+        return macro Reflect.field(data, $v{name});
+    }
+
+    /** Short label of a runtime field expr for generated error messages ("clp", "enus[j0]", "value", ...) **/
+    function nameLabel(name:Expr):String {
+        return switch name.expr {
+            case EConst(CIdent(id)):
+                id;
+            case EField({expr: EConst(CIdent("this"))}, id):
+                id;
+            case EArray(base, idx):
+                nameLabel(base) + "[" + (switch idx.expr {
+                    case EConst(CIdent(id)): id;
+                    case EConst(CInt(i)): i;
+                    case _: "?";
+                }) + "]";
+            case _:
+                "value";
+        }
+    }
+
+    /** Builds the block that deserializes an enum payload expr into an enum value:
+        checks each ctor payload, constructs ctor args (fresh instances for Serializable
+        class args, nested blocks for nested enum args) and throws when no ctor matches. **/
+    function deserializeBlock(enumDataExpr:Expr, nameStr:String):Expr {
         var exprs = [];
-        exprs.push(macro var enumData:Dynamic = Reflect.field(data, $v{name}));
+        exprs.push(macro var enumData:Dynamic = $enumDataExpr);
         var deserializeExprs = [];
         deserializeExprs.push(macro var result = null);
 
         for (ctr in et.constructs) {
             switch ctr.type {
                 case TFun(args, ret):
-                    var ctargs = [];
+                    var preExprs:Array<Expr> = [];
+                    var ctargs:Array<Expr> = [];
                     for (a in args) {
-                        var st = SerializerStorage.toSerializingType(a.t.toComplexType(), '${a.name} in ctr.name', Context.currentPos(), {});
+                        var ctx:FieldConfig = {itemCtr: newCtorExpr(a.t)};
+                        var st = SerializerStorage.toSerializingType(a.t.toComplexType(), '${a.name} in ctr.name', Context.currentPos(), ctx);
                         var et = SerializerStorage.getSExpressions(st);
-                        ctargs.push(et.serializedValueExpr(a.name));
+                        switch st {
+                            case SClass(itemExpr):
+                                if (itemExpr != null) {
+                                    // load() returns Void, so the fresh instance is declared,
+                                    // loaded in place, and then passed to the ctor.
+                                    var varName = "__" + a.name;
+                                    preExprs.push({
+                                        expr: EVars([{
+                                            isStatic: false,
+                                            name: varName,
+                                            isFinal: false,
+                                            namePos: Context.currentPos(),
+                                            meta: [],
+                                            type: null,
+                                            expr: itemExpr,
+                                        }]),
+                                        pos: Context.currentPos(),
+                                    });
+                                    var missingMsg = "Can't deserialize \"" + nameStr + "\": missing class argument \"" + a.name + "\" in ctor \"" + ctr.name + "\"";
+                                    preExprs.push(macro if (Reflect.hasField(data, $v{a.name})) $i{varName}.load(${et.serializedValueExpr(a.name)}) else throw $v{missingMsg});
+                                    ctargs.push(macro $i{varName});
+                                } else
+                                    ctargs.push(et.serializedValueExpr(a.name));
+                            case SEnum(_):
+                                // nested enum ctor arg: deserialize the nested payload into a real enum value
+                                var nested:EnumSExprs = cast et;
+                                ctargs.push(nested.deserializeBlock(macro Reflect.field(data, $v{a.name}), a.name));
+                            case _:
+                                ctargs.push(et.serializedValueExpr(a.name));
+                        }
                     }
 
-                    deserializeExprs.push(macro if (Reflect.hasField(enumData, $v{ctr.name})) {
-                        var data = Reflect.field(enumData, $v{ctr.name});
-                        result = cast $i{ctr.name}($a{ctargs});
+                    var branchStmts = [macro var data = Reflect.field(enumData, $v{ctr.name})].concat(preExprs);
+                    branchStmts.push(macro result = cast $i{ctr.name}($a{ctargs}));
+                    deserializeExprs.push({
+                        expr: EIf(
+                            macro Reflect.hasField(enumData, $v{ctr.name}),
+                            {
+                                expr: EBlock(branchStmts),
+                                pos: Context.currentPos(),
+                            },
+                            null
+                        ),
+                        pos: Context.currentPos(),
                     });
                 case TEnum(t, params):
                     deserializeExprs.push(macro if (Reflect.hasField(enumData, $v{ctr.name})) result = cast $i{ctr.name});
@@ -512,14 +620,14 @@ class EnumSExprs implements SerializableExprs {
             }
         }
 
-        deserializeExprs.push(macro if (result == null) throw 'Can`t deserealize ' + enumData + ' to ' + $v{name});
+        deserializeExprs.push(macro if (result == null) throw 'Can`t deserealize ' + enumData + ' to ' + $v{nameStr});
         deserializeExprs.push(macro result);
 
         return macro $b{exprs.concat(deserializeExprs)};
     }
 
     public function assertExpr(name:Expr):Null<Expr> {
-        return macro cast "ass";
+        return null;
     }
 }
 
@@ -542,7 +650,7 @@ class TinkSExprs implements SerializableExprs {
     }
 
     public function assertExpr(name:Expr):Null<Expr> {
-        return macro null;
+        return null;
     }
 }
 
@@ -565,7 +673,7 @@ class ValueSExprs implements SerializableExprs {
     }
 
     public function assertExpr(name:Expr):Null<Expr> {
-        return macro null;
+        return null;
     }
 }
 #end
