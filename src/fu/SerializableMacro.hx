@@ -34,6 +34,13 @@ interface SerializableExprs {
 }
 
 class SerializerStorage {
+    /** Single counter shared by every container-loop builder below: loop variables in the
+        generated load() code must be unique across the whole compilation, so nested loops
+        of different container kinds (e.g. Array of Map) can never pick the same name - an
+        inner loop variable carrying the outer's name would shadow it and the inner loop
+        would write its values to the wrong elements of the outer collection. **/
+    public static var jPostfix = 0;
+
     static final singletones:Map<SerializingType, SerializableExprs> = [
         SClass(null) => new ClassSExprs(),
         SValue => new ValueSExprs(),
@@ -290,8 +297,6 @@ class MethodExprs {
     If size of serialized representation differs, unpredictable errors would occure.
 **/
 class FixedArraySExprs implements SerializableExprs {
-    static var jPostfix = 0;
-
     var valueExprs:SerializableExprs;
 
     public function new(valueExprs) {
@@ -307,11 +312,12 @@ class FixedArraySExprs implements SerializableExprs {
         name is expr of runtime array, serializedValueExpr is expr of array contains serialized item representations.
     **/
     public function loadValueExpr(name:Expr, serializedValueExpr:Expr):Expr {
+        var j = "j" + ++SerializerStorage.jPostfix;
+        var bodyStmts:Array<Expr> = [];
+        bodyStmts.push(macro ${valueExprs.loadValueExpr(macro $name[$i{j}], macro data[$i{j}])});
         return macro {
             var data = $serializedValueExpr; // Reflect.field(data, $v{name});
-            for ($i{"j" + ++jPostfix} in 0...data.length) {
-                ${valueExprs.loadValueExpr(macro $name[$i{"j" + jPostfix}], macro data[$i{"j" + jPostfix}])};
-            }
+            for ($i{j} in 0...data.length) ${macro $b{bodyStmts}};
         }
     }
 
@@ -326,8 +332,6 @@ class FixedArraySExprs implements SerializableExprs {
 }
 
 class MapSExprs implements SerializableExprs {
-    static var jPostfix = 0;
-
     var valueExprs:SerializableExprs;
     var keyType:ComplexType;
 
@@ -355,12 +359,14 @@ class MapSExprs implements SerializableExprs {
         name is expr of runtime array, serializedValueExpr is expr of array contains serialized item representations.
     **/
     public function loadValueExpr(name:Expr, serializedValueExpr:Expr):Expr {
-        var j = "j" + ++jPostfix;
+        var j = "j" + ++SerializerStorage.jPostfix;
         var bodyStmts:Array<Expr> = [];
         // macro var-decls are statement-only inside macro array literals, so build the block by pushing
         bodyStmts.push(macro var pair:Array<Dynamic> = data[$i{j}]);
         bodyStmts.push({
-            // "var value:Dynamic"
+            // "var value:Dynamic = null" - must be initialized: the assert below reads it
+            // before the value is assigned, and Haxe 5 definite-assignment rejects a
+            // read of an uninitialized local.
             expr: EVars([{
                 isStatic: false,
                 name: "value",
@@ -368,7 +374,7 @@ class MapSExprs implements SerializableExprs {
                 namePos: Context.currentPos(),
                 meta: [],
                 type: macro :Dynamic,
-                expr: null,
+                expr: macro null,
             }]),
             pos: Context.currentPos(),
         });
@@ -395,8 +401,6 @@ class MapSExprs implements SerializableExprs {
 }
 
 class ArraySExprs implements SerializableExprs {
-    static var jPostfix = 0;
-
     var valueExprs:SerializableExprs;
 
     public function new(valueExprs) {
@@ -424,7 +428,7 @@ class ArraySExprs implements SerializableExprs {
         name is expr of runtime array, serializedValueExpr is expr of array contains serialized item representations.
     **/
     public function loadValueExpr(name:Expr, serializedValueExpr:Expr):Expr {
-        var j = "j" + ++jPostfix;
+        var j = "j" + ++SerializerStorage.jPostfix;
         var bodyStmts:Array<Expr> = [];
         var assertStmt:Null<Expr> = valueExprs.assertExpr(macro $name[$i{j}]);
         if (assertStmt != null)
