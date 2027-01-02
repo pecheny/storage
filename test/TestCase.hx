@@ -4,23 +4,23 @@ import utest.Assert;
 import utest.Async;
 
 class TestCase extends utest.Test {
-	var foo:Foo;
-	var bar:Bar;
-	var fixArray:Array<Bar>;
-	var descr:Dynamic;
-	var originalClpInst:Bar;
+    var foo:Foo;
+    var bar:Bar;
+    var fixArray:Array<Bar>;
+    var descr:Dynamic;
+    var originalClpInst:Bar;
 
-	public function setup() {
-		foo = new Foo();
-		trace(foo.dump());
-		bar = foo.cl;
-		fixArray = foo.fixedBars;
-		switch foo.clp {
-			case ClassParam(inst): originalClpInst = inst;
-			default:
-		}
+    public function setup() {
+        foo = new Foo();
+        bar = foo.cl;
+        fixArray = foo.fixedBars;
+        switch foo.clp {
+            case ClassParam(inst):
+                originalClpInst = inst;
+            default:
+        }
 
-		var data = '{
+        var data = '{
             "intVar":6,
             "map":[["key", "newVal"]],
             "mapi":[["key", 5]],
@@ -39,81 +39,83 @@ class TestCase extends utest.Test {
              "enus" : [{"ClassParam" : {"inst" : {"stringVar" : "enubar", "strings" : [["e"]]}}}, {"C" : {}}],
              "mapA" : [["keyA", {"ClassParam" : {"inst" : {"stringVar" : "mapbar", "strings" : [["m"]]}}}]]
         }';
-		descr = Json.parse(data);
+        descr = Json.parse(data);
 
-		foo.load(descr);
-		trace(foo.dump());
-	}
+        foo.load(descr);
+        trace(foo.dump());
+    }
 
-	function testDump() {
-		Assert.isTrue(deepEqual(descr, foo.dump()));
-	}
+    function testDump() {
+        Assert.isTrue(deepEqual(descr, foo.dump()));
+    }
 
-	function isPrimitive(v:Any):Bool {
-		return Std.isOfType(v, Int) || Std.isOfType(v, Float) || Std.isOfType(v, Bool) || Std.isOfType(v, String);
-	}
 
-	// for used cases only
-	function deepEqual(a:Dynamic, b:Dynamic) {
-		if (isPrimitive(a))
-			return a == b;
-		if (Std.isOfType(a, Array)) {
-			if (!Std.isOfType(b, Array))
-				return false;
-			var a:Array<Dynamic> = cast a;
-			var b:Array<Dynamic> = cast b;
-			if (a.length != b.length)
-				return false;
-			for (i in 0...a.length) {
-				if (!deepEqual(a[i], b[i]))
-					return false;
-			}
-		} else {
-			var keys = Reflect.fields(a);
-			for (key in keys)
-				if (!deepEqual(Reflect.field(a, key), Reflect.field(b, key)))
-					return false;
-		}
-		return true;
-	}
 
-	function specField() {
-		foo.boolVar == false;
-		foo.intVar == 6;
-	}
+    function isPrimitive(v:Any):Bool {
+        return Std.isOfType(v, Int) || Std.isOfType(v, Float) || Std.isOfType(v, Bool) || Std.isOfType(v, String);
+    }
 
-	function specMap() {
-		foo.map["key"] == "newVal";
-		foo.tdTomap.exists("Foo") == false;
-		foo.tdTomap.get("Bar") == 2;
-	}
+    // for used cases only
+    function deepEqual(a:Dynamic, b:Dynamic) {
+        if (isPrimitive(a))
+            return a == b;
+        if (Std.isOfType(a, Array)) {
+            if (!Std.isOfType(b, Array))
+                return false;
+            var a:Array<Dynamic> = cast a;
+            var b:Array<Dynamic> = cast b;
+            if (a.length != b.length)
+                return false;
+            for (i in 0...a.length) {
+                if (!deepEqual(a[i], b[i]))
+                    return false;
+            }
+        } else {
+            var keys = Reflect.fields(a);
+            for (key in keys)
+                if (!deepEqual(Reflect.field(a, key), Reflect.field(b, key)))
+                    return false;
+        }
+        return true;
+    }
 
-	function specClass() {
-		bar == foo.cl;
-		bar.stringVar == "rts";
-		bar.strings[0][1] == "bar";
-	}
+    function specField() {
+        foo.boolVar == false;
+        foo.intVar == 6;
+    }
 
-	function specDynArray() {
-		foo.bars[0].stringVar == "ttt";
-	}
+    function specMap() {
+        foo.map["key"] == "newVal";
+        foo.tdTomap.exists("Foo") == false;
+        foo.tdTomap.get("Bar") == 2;
+    }
 
-	function specFixArray() {
-		fixArray == foo.fixedBars;
-		foo.fixedBars[0].stringVar == "fixed";
-	}
+    function specClass() {
+        bar == foo.cl;
+        bar.stringVar == "rts";
+        bar.strings[0][1] == "bar";
+    }
 
-	function specEnum() {
-		foo.enu.match(C) == true;
-		foo.fold.match(Folded(Bfo)) == true;
-		var s = switch foo.dataEnum {
-			case DataParam(data):
-				data.value == "NEW DATA";
-			case _: false;
-		};
-		s == true;
-	}
-    
+    function specDynArray() {
+        foo.bars[0].stringVar == "ttt";
+    }
+
+    function specFixArray() {
+        fixArray == foo.fixedBars;
+        foo.fixedBars[0].stringVar == "fixed";
+    }
+
+    function specEnum() {
+        foo.enu.match(C) == true;
+        foo.fold.match(Folded(Bfo)) == true;
+        var s = switch foo.dataEnum {
+            case DataParam(data):
+                data.value == "NEW DATA";
+            case _: false;
+        };
+        s == true;
+    }
+
     function test_ClassParam() {
         var inst:Bar = switch foo.clp {
             case ClassParam(inst):
@@ -140,7 +142,8 @@ class TestCase extends utest.Test {
         var e:Dynamic = try {
             f.load(data);
             null;
-        } catch (e:Dynamic) e;
+        } catch (e:Dynamic)
+            e;
         Assert.notNull(e, "expected an error when a class argument's data is missing");
         var msg = Std.string(e);
         Assert.stringContains("clp", msg);
@@ -204,85 +207,88 @@ class TestCase extends utest.Test {
         var f = new Foo();
         f.load(data);
         switch f.dataEnum {
-            case DataParam(data): Assert.isNull(data);
-            case other: Assert.fail("expected DataParam, got " + other);
+            case DataParam(data):
+                Assert.isNull(data);
+            case other:
+                Assert.fail("expected DataParam, got " + other);
         }
     }
 }
 
 class Foo implements Serializable {
-	// @:serialize(load=haxe.ds.Vector.fromArrayCopy, dump=a->"" + a.toArray()) public var vec:haxe.ds.Vector<Int>;
-	@:serialize public var intVar:Int = 5;
-	@:serialize public var boolVar:Bool = true;
+    // @:serialize(load=haxe.ds.Vector.fromArrayCopy, dump=a->"" + a.toArray()) public var vec:haxe.ds.Vector<Int>;
+    @:serialize public var intVar:Int = 5;
+    @:serialize public var boolVar:Bool = true;
 
-	@:serialize public var cl:Bar = new Bar();
-	@:serialize public var map:Map<String, String> = ["key" => "val"];
-	@:serialize public var mapi:Map<String, Int> = ["key" => 4];
-	@:serialize public var mapb:Map<String, Bool> = ["key" => true];
+    @:serialize public var cl:Bar = new Bar();
+    @:serialize public var map:Map<String, String> = ["key" => "val"];
+    @:serialize public var mapi:Map<String, Int> = ["key" => 4];
+    @:serialize public var mapb:Map<String, Bool> = ["key" => true];
 
-	@:serialize(itemCtr = new Bar()) public var bars:Array<Bar> = [];
-	@:serialize(fixedArray = true) public var fixedBars:Array<Bar> = [new Bar()];
+    @:serialize(itemCtr = new Bar()) public var bars:Array<Bar> = [];
+    @:serialize(fixedArray = true) public var fixedBars:Array<Bar> = [new Bar()];
 
-	@:serialize public var data:DataParam = {value: "DATA"};
-	@:serialize public var enu:A = IntParam(5);
-	@:serialize public var fold:A = Folded(Afo("afo"));
-	@:serialize public var dataEnum:A = DataParam({value: "DATA"});
-	@:serialize public var abstr:DialogUri = "dialog";
-	@:serialize public var roomEnumAbstract:DummyRoomType = red;
-	@:serialize(skipNullLoad = true) public var tdTomap:ToMap = ["Foo" => 1];
-	@:serialize(skipNullLoad = true) public var arrtdTomap:Array<ToMap> = [];
+    @:serialize public var data:DataParam = {value: "DATA"};
+    @:serialize public var enu:A = IntParam(5);
+    @:serialize public var fold:A = Folded(Afo("afo"));
+    @:serialize public var dataEnum:A = DataParam({value: "DATA"});
+    @:serialize public var abstr:DialogUri = "dialog";
+    @:serialize public var roomEnumAbstract:DummyRoomType = red;
+    @:serialize(skipNullLoad = true) public var tdTomap:ToMap = ["Foo" => 1];
+    @:serialize(skipNullLoad = true) public var arrtdTomap:Array<ToMap> = [];
 
-	@:serialize var fo:Folded = Afo("foo");
-	@:serialize public var clp:A = ClassParam(new Bar());
-	@:serialize public var deep:Outer = Inner(Plain);
-	@:serialize public var enus:Array<A> = [];
-	@:serialize public var mapA:Map<String, A> = ["m" => IntParam(1)];
+    @:serialize var fo:Folded = Afo("foo");
 
-	public function new() {}
+    @:serialize public var clp:A = ClassParam(new Bar());
+    @:serialize public var deep:Outer = Inner(Plain);
+    @:serialize public var enus:Array<A> = [];
+    @:serialize public var mapA:Map<String, A> = ["m" => IntParam(1)];
+
+    public function new() {}
 }
 
 typedef ToMap = Map<String, Int>;
 abstract DialogUri(String) to String from String {}
 
 enum abstract DummyRoomType(Int) to Int {
-	var red = 0xa03030;
-	var green = 0x30a044;
+    var red = 0xa03030;
+    var green = 0x30a044;
 }
 
 typedef DataParam = {
-	value:String,
+    value:String,
 }
 
 enum Folded {
-	Afo(v:String);
-	Bfo;
+    Afo(v:String);
+    Bfo;
 }
 
 enum A {
-	IntParam(intVar:Int);
-	StringPara(strVar:String);
-	DataParam(data:DataParam);
-	Folded(a:Folded);
-	ClassParam(inst:Bar);
-	C;
+    IntParam(intVar:Int);
+    StringPara(strVar:String);
+    DataParam(data:DataParam);
+    Folded(a:Folded);
+    ClassParam(inst:Bar);
+    C;
 }
 
 enum Inner {
-	WithClass(inst:Bar);
-	Plain;
+    WithClass(inst:Bar);
+    Plain;
 }
 
 enum Outer {
-	Inner(i:Inner);
+    Inner(i:Inner);
 }
 
 class Bar implements Serializable {
-	@:serialize public var stringVar:String = "str";
-	@:serialize public var strings:Array<Array<String>> = [["str"]];
+    @:serialize public var stringVar:String = "str";
+    @:serialize public var strings:Array<Array<String>> = [["str"]];
 
-	public function new() {}
+    public function new() {}
 
-	public function dump() {
-		trace('dumping bar');
-	}
+    public function dump() {
+        trace('dumping bar');
+    }
 }
