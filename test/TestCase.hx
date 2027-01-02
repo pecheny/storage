@@ -26,6 +26,7 @@ class TestCase extends utest.Test {
             "mapi":[["key", 5]],
             "mapb":[["key", true]],
             "cl": { "stringVar": "rts", "strings": [["foo", "bar"]] },
+            "nullableBar": { "stringVar": "nbar", "strings": [["foo", "bar"]] },
             "enu": {"C":{}},
             "fold": { "Folded":{"a":{"Bfo":{}}}},
             "dataEnum": { "DataParam":{"data":{"value": "NEW DATA"}}},
@@ -49,7 +50,23 @@ class TestCase extends utest.Test {
         Assert.isTrue(deepEqual(descr, foo.dump()));
     }
 
+    function testNullableItemCtrValuePresent() {
+        var f = new Foo();
+        var pre = f.nullableBar;
+        f.load(descr);
+        Assert.isTrue(pre != f.nullableBar, "itemCtr should construct a fresh instance on load");
+        Assert.equals("nbar", f.nullableBar.stringVar);
+        Assert.equals("foo", f.nullableBar.strings[0][0]);
+        Assert.equals("bar", f.nullableBar.strings[0][1]);
+    }
 
+    function testNullableItemCtrValueAbsent() {
+        var f = new Foo();
+        var data = Json.parse(Json.stringify(descr));
+        Reflect.deleteField(data, "nullableBar");
+        f.load(data);
+        Assert.isNull(f.nullableBar);
+    }
 
     function isPrimitive(v:Any):Bool {
         return Std.isOfType(v, Int) || Std.isOfType(v, Float) || Std.isOfType(v, Bool) || Std.isOfType(v, String);
@@ -226,6 +243,7 @@ class Foo implements Serializable {
     @:serialize public var mapb:Map<String, Bool> = ["key" => true];
 
     @:serialize(itemCtr = new Bar()) public var bars:Array<Bar> = [];
+    @:serialize(itemCtr = new Bar()) public var nullableBar:Bar = new Bar();
     @:serialize(fixedArray = true) public var fixedBars:Array<Bar> = [new Bar()];
 
     @:serialize public var data:DataParam = {value: "DATA"};

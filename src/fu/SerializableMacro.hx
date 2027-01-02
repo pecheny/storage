@@ -26,6 +26,10 @@ interface SerializableExprs {
     /** receives expression of "value extracted from data" and Returns an expression which put received value to the runtime instance **/
     function loadValueExpr(name:Expr, serializedValueExpr:Expr):Expr;
 
+    /** Returns an expression that fully replaces loadValueExpr for the field (e.g. a presence-aware load
+        that constructs a fresh instance via itemCtr), or null to fall back to loadValueExpr **/
+    function optionalLoadValueExpr(name:Expr, serializedValueExpr:Expr):Null<Expr>;
+
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
     function serializedValueExpr(name:String):Expr;
 
@@ -117,6 +121,26 @@ class ClassSExprs implements SerializableExprs {
         return macro $name.load($serializedValueExpr);
     }
 
+    /** Presence-aware load for a field carrying an itemCtr expression: when data holds a value, a fresh
+        instance is built with the itemCtr expr, assigned to the field and loaded in place (load() returns
+        Void); when the key is absent the field is nulled. Null otherwise, so build() falls back to loadValueExpr. **/
+    public function optionalLoadValueExpr(name:Expr, serializedValueExpr:Expr):Null<Expr> {
+        if (itemConstructorExpr == null)
+            return null;
+        var fieldName = switch name.expr {
+            case EField({expr: EConst(CIdent("this"))}, id):
+                id;
+            case _:
+                "value";
+        }
+        return macro if (Reflect.hasField(data, $v{fieldName})) {
+            $name = $itemConstructorExpr;
+            $name.load($serializedValueExpr);
+        } else {
+            $name = null;
+        }
+    }
+
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
     public function serializedValueExpr(name:String):Expr {
         return macro Reflect.field(data, $v{name});
@@ -173,9 +197,15 @@ class SerializableMacro {
                     var stype = SerializerStorage.toSerializingType(ct, name, pos, ctx);
                     var sexprs = SerializerStorage.getSExpressions(stype);
                     dumpExprs.push(macro Reflect.setField(data, $v{name}, ${sexprs.runtimeValueExpr(macro this.$name)}));
-                    var loadAndAssignExp = sexprs.loadValueExpr(macro this.$name, sexprs.serializedValueExpr(name));
-                    if (ctx.skipNullLoad)
-                        loadAndAssignExp = macro if (Reflect.hasField(data, $v{name})) $loadAndAssignExp;
+                    var optionalLoad:Null<Expr> = sexprs.optionalLoadValueExpr(macro this.$name, sexprs.serializedValueExpr(name));
+                    var loadAndAssignExp:Expr;
+                    if (optionalLoad != null)
+                        loadAndAssignExp = optionalLoad; // itemCtr semantics win, skipNullLoad is ignored
+                    else {
+                        loadAndAssignExp = sexprs.loadValueExpr(macro this.$name, sexprs.serializedValueExpr(name));
+                        if (ctx.skipNullLoad)
+                            loadAndAssignExp = macro if (Reflect.hasField(data, $v{name})) $loadAndAssignExp;
+                    }
                     loadExprs.push(loadAndAssignExp);
                 case {meta: meta, pos: pos, name: name}:
                     if (meta?.filter(f -> f.name == ':serialize').length > 0)
@@ -321,6 +351,11 @@ class FixedArraySExprs implements SerializableExprs {
         }
     }
 
+    /** No presence-aware load for this field kind: build() falls back to loadValueExpr **/
+    public function optionalLoadValueExpr(name:Expr, serializedValueExpr:Expr):Null<Expr> {
+        return null;
+    }
+
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
     public function serializedValueExpr(name:String):Expr {
         return macro Reflect.field(data, $v{name});
@@ -390,6 +425,11 @@ class MapSExprs implements SerializableExprs {
         }
     }
 
+    /** No presence-aware load for this field kind: build() falls back to loadValueExpr **/
+    public function optionalLoadValueExpr(name:Expr, serializedValueExpr:Expr):Null<Expr> {
+        return null;
+    }
+
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
     public function serializedValueExpr(name:String):Expr {
         return macro Reflect.field(data, $v{name});
@@ -439,6 +479,11 @@ class ArraySExprs implements SerializableExprs {
             var data = $serializedValueExpr; // Reflect.field(data, $v{name});
             for ($i{j} in 0...data.length) ${macro $b{bodyStmts}};
         }
+    }
+
+    /** No presence-aware load for this field kind: build() falls back to loadValueExpr **/
+    public function optionalLoadValueExpr(name:Expr, serializedValueExpr:Expr):Null<Expr> {
+        return null;
     }
 
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
@@ -529,6 +574,11 @@ class EnumSExprs implements SerializableExprs {
         // The received expr is the serialized enum payload itself (field data,
         // array element or map value), so the enum value is constructed here.
         return macro $name = ${deserializeBlock(serializedValueExpr, nameLabel(name))};
+    }
+
+    /** No presence-aware load for this field kind: build() falls back to loadValueExpr **/
+    public function optionalLoadValueExpr(name:Expr, serializedValueExpr:Expr):Null<Expr> {
+        return null;
     }
 
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
@@ -648,6 +698,11 @@ class TinkSExprs implements SerializableExprs {
         return macro $name = $serializedValueExpr;
     }
 
+    /** No presence-aware load for this field kind: build() falls back to loadValueExpr **/
+    public function optionalLoadValueExpr(name:Expr, serializedValueExpr:Expr):Null<Expr> {
+        return null;
+    }
+
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
     public function serializedValueExpr(name:String):Expr {
         return macro tink.Json.parse(haxe.Json.stringify(data.$name));
@@ -669,6 +724,11 @@ class ValueSExprs implements SerializableExprs {
     /** receives expression of "value extracted from data" and Returns an expression which put received value to the runtime instance **/
     public function loadValueExpr(name:Expr, serializedValueExpr:Expr):Expr {
         return macro $name = $serializedValueExpr;
+    }
+
+    /** No presence-aware load for this field kind: build() falls back to loadValueExpr **/
+    public function optionalLoadValueExpr(name:Expr, serializedValueExpr:Expr):Null<Expr> {
+        return null;
     }
 
     /** Assuming that data variable in the scope represents serialized dynamic structure, returns an expression the value of which should be assigned/put to runtime field **/
